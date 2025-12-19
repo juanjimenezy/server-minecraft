@@ -1,0 +1,74 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Servidor Minecraft NeoForge 1.21.1 con Java 21
+
+Parameters:
+  KeyName:
+    Description: Nombre del Key Pair existente
+    Type: AWS::EC2::KeyPair::KeyName
+
+  InstanceType:
+    Description: Tipo de instancia EC2
+    Type: String
+    Default: t3.medium
+
+Resources:
+
+  MinecraftSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Permitir SSH y Minecraft
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 22
+          ToPort: 22
+          CidrIp: 0.0.0.0/0
+        - IpProtocol: tcp
+          FromPort: 25565
+          ToPort: 25565
+          CidrIp: 0.0.0.0/0
+
+  MinecraftInstance:
+    Type: AWS::EC2::Instance
+    Properties:
+      InstanceType: !Ref InstanceType
+      KeyName: !Ref KeyName
+      SecurityGroups:
+        - !Ref MinecraftSecurityGroup
+      ImageId: ami-0fc5d935ebf8bc3bc # Ubuntu 22.04 (us-east-1)
+      Tags:
+        - Key: Name
+          Value: Minecraft-NeoForge
+      UserData:
+        Fn::Base64: !Sub |
+          #!/bin/bash
+          apt update -y
+          apt upgrade -y
+
+          # Instalar Java 21
+          apt install -y openjdk-21-jdk
+
+          # Crear carpeta del servidor
+          mkdir -p /opt/minecraft
+          cd /opt/minecraft
+
+          # Descargar NeoForge 1.21.1 (installer)
+          wget https://maven.neoforged.net/releases/net/neoforged/neoforge/21.11.10-beta/neoforge-21.11.10-beta-installer.jar
+
+          # Instalar servidor NeoForge
+          java -jar neoforge-21.1.0-installer.jar --installServer
+
+          # Aceptar EULA
+          echo "eula=true" > eula.txt
+
+          # Script de inicio
+          cat <<EOF > start.sh
+          #!/bin/bash
+          java -Xms2G -Xmx4G -jar neoforge-21.1.0-server.jar nogui
+          EOF
+
+          chmod +x start.sh
+
+Outputs:
+  PublicIP:
+    Description: IP pública del servidor Minecraft
+    Value: !GetAtt MinecraftInstance.PublicIp

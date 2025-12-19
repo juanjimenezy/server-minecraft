@@ -1,0 +1,75 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: 'Infraestructura para Servidor Minecraft NeoForge 1.21.1 con Java 21'
+
+Parameters:
+  KeyName:
+    Description: Nombre del par de claves EC2 existente para acceso SSH
+    Type: AWS::EC2::KeyPair::KeyName
+    ConstraintDescription: Debe ser el nombre de un par de claves EC2 existente.
+
+  InstanceType:
+    Description: Tipo de instancia EC2 (t3.medium recomendado para inicio)
+    Type: String
+    Default: t3.medium
+    AllowedValues:
+      - t3.small
+      - t3.medium
+      - t3.large
+      - t4g.medium
+      - t4g.large
+
+Resources:
+  # Grupo de Seguridad: Define quién puede entrar
+  MinecraftSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Reglas para Minecraft y SSH
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 22
+          ToPort: 22
+          CidrIp: 0.0.0.0/0 # SSH (Idealmente restringe esto a tu IP)
+        - IpProtocol: tcp
+          FromPort: 25565
+          ToPort: 25565
+          CidrIp: 0.0.0.0/0 # Puerto de Juego Minecraft
+        - IpProtocol: udp
+          FromPort: 25565
+          ToPort: 25565
+          CidrIp: 0.0.0.0/0 # UDP a veces es usado por mods/query
+
+  # Instancia del Servidor
+  MinecraftServer:
+    Type: AWS::EC2::Instance
+    Properties:
+      InstanceType: !Ref InstanceType
+      KeyName: !Ref KeyName
+      ImageId: !Ref LatestAmiId
+      SecurityGroupIds:
+        - !Ref MinecraftSecurityGroup
+      BlockDeviceMappings:
+        - DeviceName: /dev/xvda
+          Ebs:
+            VolumeSize: 20 # 20GB de disco
+            VolumeType: gp3
+      UserData:
+        Fn::Base64: !Sub |
+          #!/bin/bash
+          dnf update -y
+          # Instalar Java 21 (Corretto)
+          dnf install java-21-amazon-corretto-headless -y
+          # Instalar herramientas útiles
+          dnf install screen wget git -y
+          # Crear directorio para el servidor
+          mkdir -p /home/ec2-user/minecraft
+          chown ec2-user:ec2-user /home/ec2-user/minecraft
+
+  # Obtener dinámicamente la última imagen de Amazon Linux 2023
+  LatestAmiId:
+    Type: 'AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>'
+    Default: '/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64'
+
+Outputs:
+  ServerIP:
+    Description: IP Publica del servidor Minecraft
+    Value: !GetAtt MinecraftServer.PublicIp
